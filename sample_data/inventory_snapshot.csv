@@ -1,0 +1,7 @@
+product,stock_units,monthly_capacity,supplier,lead_time_days,unit_cost
+Starter Plan,155,350,OrbitVendor,8,376.17
+Pro Plan,404,266,CoreStack,19,91.45
+Enterprise Plan,377,149,NovaSupply,11,150.46
+Add-on Storage,399,1187,BlueRiver,11,171.0
+Analytics Pack,393,332,CoreStack,12,431.98
+Support Bundle,309,964,BlueRiver,12,445.66
