@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  datapilot-ui:
+    build: .
+    container_name: datapilot-ui
+    restart: always
+    ports:
+      - "8501:8501"
+    environment:
+      - APP_MODE=local
+      - MOCK_MODE=true
+      - LLM_PROVIDER=mock
+    volumes:
+      - .:/app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8501/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  datapilot-api:
+    build: .
+    container_name: datapilot-api
+    restart: always
+    ports:
+      - "8000:8000"
+    command: uvicorn api_server:app --host 0.0.0.0 --port 8000
+    environment:
+      - APP_MODE=local
+      - MOCK_MODE=true
+      - LLM_PROVIDER=mock
+    volumes:
+      - .:/app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

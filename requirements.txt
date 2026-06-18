@@ -8,3 +8,7 @@ sqlglot>=25.0.0
 google-generativeai>=0.7.0
 python-dotenv>=1.0.1
 scikit-learn>=1.4.0
+fastapi>=0.110.0
+uvicorn>=0.28.0
+pytest>=8.0.0
+
