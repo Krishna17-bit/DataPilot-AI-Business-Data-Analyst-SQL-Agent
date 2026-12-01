@@ -4,9 +4,11 @@ import io
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import duckdb
 import numpy as np
@@ -193,11 +195,26 @@ def profile_tables(tables: dict[str, pd.DataFrame]) -> dict[str, Any]:
     return {"table_profiles": table_profiles, "total_tables": len(tables), "total_rows": total_rows, "avg_quality_score": avg_quality}
 
 
-def register_duckdb(tables: dict[str, pd.DataFrame]) -> duckdb.DuckDBPyConnection:
-    con = duckdb.connect(database=":memory:")
-    for name, df in tables.items():
-        con.register(name, df)
-    return con
+@contextmanager
+def open_query_database(tables: dict[str, pd.DataFrame]) -> Iterator[duckdb.DuckDBPyConnection]:
+    config = {
+        "enable_external_access": "false",
+        "autoinstall_known_extensions": "false",
+        "autoload_known_extensions": "false",
+        "memory_limit": "256MB",
+        "threads": "2",
+        "max_temp_directory_size": "0B",
+    }
+    with TemporaryDirectory(prefix="datapilot-query-") as directory:
+        database = str(Path(directory) / "workspace.duckdb")
+        with duckdb.connect(database=database, config=config) as writer:
+            for name, frame in tables.items():
+                identifier = '"' + name.replace('"', '""') + '"'
+                writer.register("_datapilot_source", frame)
+                writer.execute(f"CREATE TABLE {identifier} AS SELECT * FROM _datapilot_source")
+                writer.unregister("_datapilot_source")
+        with duckdb.connect(database=database, read_only=True, config=config) as reader:
+            yield reader
 
 
 def schema_text(tables: dict[str, pd.DataFrame]) -> str:
@@ -216,8 +233,8 @@ def validate_select_sql(sql: str) -> tuple[bool, str]:
     if forbidden.search(sql_clean):
         return False, "Only read-only SELECT/WITH queries are allowed."
     try:
-        parsed = sqlglot.parse_one(sql_clean, read="duckdb")
-        if parsed.key not in {"select", "with", "union"}:
+        statements = sqlglot.parse(sql_clean, read="duckdb")
+        if len(statements) != 1 or statements[0] is None or statements[0].key not in {"select", "union"}:
             return False, "Only SELECT/WITH queries are allowed."
     except Exception as exc:
         return False, f"SQL parse failed: {exc}"
@@ -228,15 +245,14 @@ def execute_sql(tables: dict[str, pd.DataFrame], sql: str, limit: int = 5000) ->
     ok, msg = validate_select_sql(sql)
     if not ok:
         return None, msg
-    con = register_duckdb(tables)
     try:
-        query = f"SELECT * FROM ({msg}) AS q LIMIT {int(limit)}"
-        out = con.execute(query).fetch_df()
+        row_limit = max(0, min(int(limit), 5000))
+        query = f"SELECT * FROM ({msg}) AS q LIMIT {row_limit}"
+        with open_query_database(tables) as connection:
+            out = connection.execute(query).fetch_df()
         return out, "Query executed successfully."
     except Exception as exc:
         return None, f"Query execution failed: {exc}"
-    finally:
-        con.close()
 
 
 def sample_rows(tables: dict[str, pd.DataFrame], rows: int = 4) -> dict[str, list[dict[str, Any]]]:

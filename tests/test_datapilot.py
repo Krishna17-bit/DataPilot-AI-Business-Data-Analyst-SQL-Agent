@@ -173,3 +173,31 @@ def test_report_builder_markdown():
     assert "executive business summary" in md.lower()
     assert "datapilot ai platform" in md.lower()
     assert "revenue" in md.lower()
+
+
+def test_query_engine_restricts_external_access_and_result_size(tmp_path):
+    import duckdb
+    import pytest
+
+    from src.data_engine import execute_sql, open_query_database
+
+    source = tmp_path / "synthetic.csv"
+    source.write_text("amount\n42\n")
+    with open_query_database({}) as connection:
+        assert connection.execute("SELECT current_setting('enable_external_access')").fetchone() == (False,)
+        with pytest.raises(duckdb.Error, match="read-only"):
+            connection.execute("CREATE TABLE blocked (id INTEGER)")
+
+    rows, status = execute_sql({}, f"SELECT * FROM read_csv_auto('{source.as_posix()}')")
+    assert rows is None
+    assert "disabled" in status.lower()
+
+    rows, _ = execute_sql({}, "SELECT * FROM range(6000)", limit=6000)
+    assert len(rows) == 5000
+
+
+def test_query_validator_rejects_multiple_statements():
+    from src.data_engine import validate_select_sql
+
+    assert validate_select_sql("SELECT 1; SELECT 2")[0] is False
+    assert validate_select_sql("WITH t AS (SELECT 1) SELECT * FROM t")[0] is True
